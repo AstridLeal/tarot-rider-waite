@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Tarot Rider-Waite — Aprende y practica</title>
+<meta name="description" content="App para aprender y practicar tarot Rider-Waite: 78 cartas, tiradas personalizables, carta guía de fondo del mazo, interpretación y diario de lecturas.">
+<meta name="theme-color" content="#14092b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<!-- html2canvas para guardar la tirada como imagen (requiere internet la primera vez; la app funciona sin él salvo esta función) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+</head>
+<body>
+<header class="app-header">
+  <div class="logo" aria-hidden="true">🌙✦</div>
+  <div class="title"><strong>Tarot Rider-Waite</strong><span>Aprende · Practica · Registra</span></div>
+  <nav class="tabs" aria-label="Secciones">
+    <button data-view="spread" class="active">🔮 Tirada</button>
+    <button data-view="library">📖 Biblioteca</button>
+    <button data-view="diary">📓 Diario</button>
+    <button data-view="guide">✦ Cómo empezar</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ TIRADA ============ -->
+  <section id="view-spread" class="view active">
+    <h1>🔮 Haz tu tirada</h1>
+    <p class="muted">Escribe tu pregunta, elige el tipo de tirada y baraja. Toca cualquier carta para verla, cambiarla por otra o girarla. Recuerda: esto es una guía de práctica, no una predicción.</p>
+
+    <div class="card-box">
+      <label for="question">Tu pregunta</label>
+      <textarea id="question" placeholder="Ej. ¿Qué necesito saber sobre mi trabajo este mes?"></textarea>
+      <div class="switch-row">
+        <label class="switch"><input type="checkbox" id="guide-toggle" checked><span class="slider"></span></label>
+        <span><strong>Carta de fondo del mazo</strong> — incluir siempre una carta guía en todas las tiradas</span>
+      </div>
+      <p class="small muted">La carta guía es la que queda al fondo del mazo: no se repite con las de la tirada y se muestra siempre como guía.</p>
+    </div>
+
+    <div class="card-box">
+      <label>Tipo de tirada</label>
+      <div class="chips" id="spread-presets">
+        <button class="chip" data-spread="1">1 carta</button>
+        <button class="chip active" data-spread="3">3 cartas</button>
+        <button class="chip" data-spread="5">5 cartas</button>
+        <button class="chip" data-spread="3x3">3 × 3 (9)</button>
+        <button class="chip" data-spread="5x5">5 × 5 (25)</button>
+        <button class="chip" data-spread="custom">? × ? personalizada</button>
+      </div>
+      <div id="custom-matrix" style="display:none">
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div style="flex:1;min-width:120px"><label for="custom-rows">Filas (1–5)</label><input type="number" id="custom-rows" min="1" max="5" value="3"></div>
+          <div style="flex:1;min-width:120px"><label for="custom-cols">Columnas (1–5)</label><input type="number" id="custom-cols" min="1" max="5" value="3"></div>
+        </div>
+        <p class="small muted">Ejemplo: 2 filas × 4 columnas = 8 cartas. Elige y luego pulsa “Barajar y tirar”.</p>
+      </div>
+      <button class="btn" id="btn-draw">✦ Barajar y tirar</button>
+      <button class="btn secondary" id="btn-reshuffle">↻ Barajar de nuevo</button>
+      <button class="btn ghost" id="btn-new-question">Nueva pregunta</button>
+      <p class="small muted" id="spread-count"></p>
+    </div>
+
+    <div id="guide-zone" class="guide-zone" aria-live="polite"></div>
+
+    <div id="spread-area" class="spread" aria-live="polite"></div>
+
+    <div class="card-box">
+      <h2>Interpretación</h2>
+      <button class="btn" id="btn-interpret">✦ Interpretar tirada</button>
+      <div id="interpretation-box" style="margin-top:10px"><p class="muted">Pulsa <strong>Interpretar tirada</strong> para leer la historia de las cartas.</p></div>
+      <div id="save-area" style="display:none;margin-top:12px">
+        <button class="btn" id="btn-download-img">⬇ Descargar imagen</button>
+        <button class="btn secondary" id="btn-share-img">↗ Compartir imagen</button>
+        <button class="btn secondary" id="btn-save-diary">📓 Guardar en diario</button>
+        <p class="small muted">La imagen incluye tu pregunta, las cartas con su nombre y sentido, la carta guía y un resumen breve.</p>
+      </div>
+    </div>
+
+    <!-- Área que se captura como imagen (oculta hasta descargar/compartir) -->
+    <div id="capture-area" class="capture-area" style="display:none">
+      <h2 style="text-align:center">🌙 Tarot Rider-Waite ✦</h2>
+      <p id="capture-question" style="text-align:center;font-weight:700"></p>
+      <ul id="capture-cards"></ul>
+      <h3>Resumen breve</h3>
+      <p id="capture-summary"></p>
+      <p class="small" style="text-align:center;color:#c9b8e8">Guía de práctica para aprender tarot · No es una predicción</p>
+    </div>
+
+    <div class="notice"><strong>¿Cómo leerla?</strong> Toca una carta para ver su significado. <strong>Cambiar</strong> la reemplaza por otra del mazo (sin repetir). <strong>Girar ↻</strong> cambia su sentido (derecho / invertido). <strong>◀ ▶</strong> cambia su posición en la tirada.</div>
+  </section>
+
+  <!-- ============ BIBLIOTECA ============ -->
+  <section id="view-library" class="view">
+    <h1>📖 Biblioteca — las 78 cartas</h1>
+    <p class="muted">Toca cualquier carta para ver su significado al derecho e invertido, palabras clave, amor, trabajo y finanzas, y salud.</p>
+    <label for="library-search">Buscar carta</label>
+    <input type="search" id="library-search" placeholder="Ej. La Luna, As de Oros, amor…">
+    <div class="chips" id="library-filters">
+      <button class="chip active" data-filter="todos">Todas (78)</button>
+      <button class="chip" data-filter="mayores">Arcanos Mayores</button>
+      <button class="chip" data-filter="menores">Arcanos Menores</button>
+      <button class="chip" data-filter="Bastos">🔥 Bastos</button>
+      <button class="chip" data-filter="Copas">💧 Copas</button>
+      <button class="chip" data-filter="Espadas">⚔️ Espadas</button>
+      <button class="chip" data-filter="Oros">🪙 Oros</button>
+    </div>
+    <p class="small muted" id="library-count"></p>
+    <div id="library-grid" class="grid-library"></div>
+    <div class="notice"><strong>Para principiantes:</strong> empieza por los 22 Arcanos Mayores (las lecciones grandes) y luego aprende un palo a la vez. Bastos = acción, Copas = emociones, Espadas = mente, Oros = materia.</div>
+  </section>
+
+  <!-- ============ DIARIO ============ -->
+  <section id="view-diary" class="view">
+    <h1>📓 Diario de lecturas</h1>
+    <p class="muted">Tus lecturas se guardan solo en este dispositivo (localStorage). Nadie más las ve.</p>
+    <label for="diary-search">Buscar en tu diario</label>
+    <input type="search" id="diary-search" placeholder="Busca por pregunta, carta o palabra…">
+    <p class="small muted" id="diary-count"></p>
+    <div style="margin:10px 0">
+      <button class="btn secondary small" id="btn-export-diary">⬇ Exportar diario (JSON)</button>
+      <button class="btn danger small" id="btn-clear-diary">Borrar todo el diario</button>
+    </div>
+    <div id="diary-list"></div>
+  </section>
+
+  <!-- ============ CÓMO EMPEZAR ============ -->
+  <section id="view-guide" class="view">
+    <h1>✦ Cómo empezar</h1>
+    <div class="card-box">
+      <h2>1. Aprende las cartas</h2>
+      <p>Ve a <strong>Biblioteca</strong> y lee 2–3 cartas al día. Fíjate primero en las palabras clave y en la imagen que describe tu mente: ¿qué ves en la carta?</p>
+      <h2>2. Haz una tirada de 1 carta al día</h2>
+      <p>Pregunta: “¿Qué necesito saber hoy?” Tira 1 carta, lee su significado y al final del día anota si resonó. Así se aprende de verdad.</p>
+      <h2>3. Sube a 3 cartas</h2>
+      <p>Pasado → Presente → Futuro. Practica contar la historia en una frase: “Antes…, ahora…, y hacia…”. La interpretación de la app te muestra cómo hacerlo fila por fila.</p>
+      <h2>4. Usa la carta guía</h2>
+      <p>La carta del fondo del mazo es el tema de fondo de toda la lectura. Si algo no te cuadra, vuelve a ella.</p>
+      <h2>5. Lleva tu diario</h2>
+      <p>Guarda tus lecturas y revísalas cada semana. Verás qué cartas se repiten: esas son tus maestras del momento.</p>
+      <h2>¿Invertidas?</h2>
+      <p>Una carta invertida no es “mala”. Es la misma energía, pero bloqueada, interna o en proceso. La app te explica cada caso.</p>
+      <div class="notice"><strong>Importante:</strong> el tarot es una herramienta de reflexión y aprendizaje. No predice el futuro ni sustituye el consejo de un profesional de la salud, legal o financiero.</div>
+    </div>
+  </section>
+</main>
+
+<!-- Modal de ficha / selector -->
+<div id="modal" class="modal-overlay" style="display:none">
+  <div class="modal"><div id="modal-content"></div></div>
+</div>
+
+<div id="toast" class="toast" role="status"></div>
+
+<footer>
+  <p>Tarot Rider-Waite · App local para aprender y practicar · Las cartas se dibujan con CSS/SVG (diseño propio, sin imágenes con copyright) · Tus datos nunca salen de tu dispositivo.</p>
+</footer>
+
+<script src="data/cards.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
