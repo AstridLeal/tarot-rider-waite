@@ -5,13 +5,24 @@ var CARDS = window.TAROT_CARDS || [];
 var META = window.TAROT_META || { palos:{}, romanos:[] };
 var DIARY_KEY = "tarot_rider_waite_diary_v1";
 var SETTINGS_KEY = "tarot_rider_waite_settings_v1";
-
 var settings = { showGuide: true };
 try { var s = JSON.parse(localStorage.getItem(SETTINGS_KEY)||"null"); if(s) settings = Object.assign(settings, s); } catch(e){}
 
+var AMBITOS = {
+  general: "Lectura general",
+  amor: "Amor y relaciones",
+  trabajo: "Trabajo y finanzas",
+  salud: "Salud"
+};
+function currentAmbito(){
+  if(state.ambito && state.ambito!=="general") return state.ambito;
+  // Si es General, se detecta por la pregunta; si no se detecta nada, queda general
+  return contextForQuestion($("question").value.trim()||"");
+}
 var state = {
   filter: "todos", search: "",
   spread: "3", rows: 3, cols: 3,
+  ambito: "general",
   question: "",
   positions: [], // {cardId, reversed}
   guide: null,   // {cardId, reversed}
@@ -57,9 +68,20 @@ document.querySelectorAll("nav.tabs button").forEach(function(b){
 });
 
 /* ---------- Biblioteca ---------- */
+// Orden en la Biblioteca: Arcanos Mayores 0-21, y en cada palo primero
+// la corte (Sota, Caballero, Reina, Rey) y luego As, Dos... Diez.
+function ordenBiblioteca(a, b){
+  if(a.arcano!==b.arcano) return a.arcano==="Mayor" ? -1 : 1;
+  if(a.arcano==="Mayor") return a.numero - b.numero;
+  var ordenPalo={Bastos:0, Copas:1, Espadas:2, Oros:3};
+  if(a.palo!==b.palo) return ordenPalo[a.palo]-ordenPalo[b.palo];
+  // Corte (11-14) primero, en orden Sota-Caballero-Reina-Rey, luego 1-10
+  var valor=function(c){ return c.numero>=11 ? c.numero-11 : c.numero+3; };
+  return valor(a)-valor(b);
+}
 function filteredCards(){
   var q = state.search.trim().toLowerCase();
-  return CARDS.filter(function(c){
+  var list = CARDS.filter(function(c){
     if(state.filter==="mayores" && c.arcano!=="Mayor") return false;
     if(state.filter==="menores" && c.arcano!=="Menor") return false;
     if(["Bastos","Copas","Espadas","Oros"].indexOf(state.filter)>=0 && c.palo!==state.filter) return false;
@@ -69,10 +91,14 @@ function filteredCards(){
     }
     return true;
   });
+  // Si hay búsqueda, se respeta el orden de la Biblioteca, no el de relevancia
+  return list.sort(ordenBiblioteca);
 }
+function cardImageSrc(card){ return "assets/cards/"+card.id+".jpg"; }
 function miniCardHTML(c){
   var info=paloInfo(c);
   return '<button class="mini-card" data-card="'+c.id+'">'
+    + '<img class="mini-img" src="'+cardImageSrc(c)+'" alt="'+esc(c.nombre)+'" loading="lazy" onerror="this.style.display=\'none\'">'
     + '<div class="num">'+esc(c.arcano==="Mayor" ? "Arcano Mayor · "+roman(c.numero) : esc(c.palo)+" · "+esc(cardNumberLabel(c)))+'</div>'
     + '<div class="nm">'+esc(c.nombre)+'</div>'
     + '<div class="kw">'+esc(c.keywords.slice(0,3).join(" · "))+'</div>'
@@ -101,13 +127,32 @@ function tarotCardHTML(card, reversed, large, extraClass){
   var info=paloInfo(card);
   var cls="tarot-card"+(reversed?" inverted":"")+(large?" large":"")+(extraClass?" "+extraClass:"");
   var sym = card.arcano==="Mayor" ? "✦" : info.simbolo;
+  // La imagen cubre toda la carta. Si el archivo no existe, onerror la
+  // oculta y queda visible el diseño CSS de abajo (respaldo).
   return '<div class="'+cls+'" style="border-color:'+info.color+'">'
+    + '<img class="c-img" src="'+cardImageSrc(card)+'" alt="'+esc(card.nombre)+'" loading="lazy" onerror="this.style.display=\'none\'">'
+    + '<div class="c-fallback">'
     + '<div class="c-num">'+esc(card.arcano==="Mayor" ? roman(card.numero) : cardNumberLabel(card)+" · "+esc(card.palo||""))+'</div>'
     + '<div class="c-symbol" style="color:'+info.color+'">'+sym+'</div>'
     + '<div class="c-name">'+esc(card.nombre)+'</div>'
     + '<div class="c-stars">✦ ✧ ✦</div>'
     + '<div class="c-arcano">'+esc(card.arcano==="Mayor" ? "Arcano Mayor" : "Arcano Menor · "+esc(info.elemento))+'</div>'
+    + '</div>'
     + '</div>';
+}
+/* Amor / Trabajo / Salud: cada contexto es un apartado desplegable (cerrado por defecto). Al hacer clic en el título se despliegan Derecho ⬆️ e Invertido ⬇️ en líneas separadas. El dato sigue guardado en un solo texto en cards.js, aquí solo se parte para mostrarlo. */
+function formatContexto(txt){
+  var t=String(txt||"");
+  var idx=t.indexOf("Invertido:");
+  if(idx<0) return "<p>"+esc(t).replace(/\n/g,"<br>")+"</p>";
+  var der=t.slice(0,idx).replace(/^Derecho:\s*/,"").trim();
+  var inv=t.slice(idx+"Invertido:".length).trim();
+  return '<p><strong>⬆️ Derecho:</strong> '+esc(der).replace(/\n/g,"<br>")+'</p>'
+    + '<p><strong>⬇️ Invertido:</strong> '+esc(inv).replace(/\n/g,"<br>")+'</p>';
+}
+function contextSection(emoji, titulo, txt){
+  return '<details class="contexto"><summary>'+emoji+' '+esc(titulo)+'</summary>'
+    + '<div class="contexto-body">'+formatContexto(txt)+'</div></details>';
 }
 function openCardModal(card, reversed){
   if(!card) return;
@@ -121,9 +166,9 @@ function openCardModal(card, reversed){
     + '<div class="kw-tags">'+card.keywords.map(function(k){ return "<span>"+esc(k)+"</span>"; }).join("")+'</div>'
     + '<h3>'+(rev?"Significado invertido":"Significado al derecho")+'</h3><p>'+esc(meaning)+'</p>'
     + '<h3>La otra cara</h3><p>'+esc(rev? card.derecho : card.invertido)+'</p>'
-    + '<h3>💜 Amor</h3><p>'+esc(card.amor)+'</p>'
-    + '<h3>💼 Trabajo y finanzas</h3><p>'+esc(card.trabajo)+'</p>'
-    + '<h3>🌿 Salud</h3><p>'+esc(card.salud)+'</p>'
+    + contextSection("💜", "Amor y relaciones", card.amor)
+    + contextSection("💼", "Trabajo y finanzas", card.trabajo)
+    + contextSection("🌿", "Salud", card.salud)
     + '<p class="small muted">Guía de práctica para aprender. No es una predicción ni sustituye consejo profesional.</p>'
     + '<div style="text-align:center"><button class="btn" id="modal-close-btn">Cerrar</button></div>';
   $("modal").style.display="flex";
@@ -159,29 +204,50 @@ function gridDims(){
   if(state.spread==="custom") return {rows:state.rows, cols:state.cols};
   return {rows:1, cols:spreadSize()};
 }
+/* Al comienzo no hay ninguna carta seleccionada: cada posición empieza vacía
+   con un botón "Seleccionar carta". La carta se elige a mano, como con un mazo físico. */
 function drawSpread(){
-  var deck=shuffle(CARDS);
   var n=spreadSize();
   state.positions=[];
   for(var i=0;i<n;i++){
-    state.positions.push({ cardId: deck[i].id, reversed: Math.random()<0.22 });
+    state.positions.push({ cardId: null, reversed: false });
   }
-  if(settings.showGuide){
-    // Fondo del mazo: la siguiente carta del mazo, nunca repetida
-    state.guide = { cardId: deck[n].id, reversed: Math.random()<0.22 };
-  } else {
-    state.guide = null;
-  }
+  // La guía también empieza vacía (si está activada) para elegirla a mano
+  state.guide = settings.showGuide ? { cardId: null, reversed: false } : null;
   state.interpretation="";
   renderSpread();
   renderGuide();
-  $("interpretation-box").innerHTML='<p class="muted">Pulsa <strong>Interpretar tirada</strong> para leer la historia de las cartas.</p>';
+  $("interpretation-box").innerHTML='<p class="muted">Selecciona una carta en cada posición y luego pulsa <strong>Interpretar tirada</strong>.</p>';
   $("save-area").style.display="none";
+}
+/* "Sacar al azar" se quitó a petición de Astrid (30 nov 2026): las cartas se eligen a mano. */
+/* Al cambiar el tipo de tirada: se actualiza en automático SIN borrar lo ya seleccionado.
+   Si la nueva tirada es más grande, se conservan las cartas y se agregan posiciones vacías.
+   Si es más chica, se conservan las primeras y se quitan las sobrantes. La guía no se toca. */
+function resizeSpreadPreserve(){
+  var n=spreadSize();
+  var kept=state.positions.slice(0, n);
+  while(kept.length<n) kept.push({ cardId: null, reversed: false });
+  state.positions=kept;
+  state.interpretation="";
+  renderSpread();
+  renderGuide();
+  renderCapture();
+  $("interpretation-box").innerHTML='<p class="muted">Selecciona una carta en cada posición y luego pulsa <strong>Interpretar tirada</strong>.</p>';
+  $("save-area").style.display="none";
+}
+function allSelected(){
+  return state.positions.length>0 && state.positions.every(function(p){ return !!p.cardId; });
+}
+/* Si ya hay una interpretación generada y cambia una carta o su sentido,
+   se actualiza sola para que el significado coincida con el sentido actual */
+function refreshInterpretationIfExists(){
+  if(state.interpretation) buildInterpretation();
 }
 function usedCardIds(excludeSlot){
   var ids={};
-  state.positions.forEach(function(p,i){ if(i!==excludeSlot) ids[p.cardId]=true; });
-  if(state.guide) ids[state.guide.cardId]=true;
+  state.positions.forEach(function(p,i){ if(i!==excludeSlot && p.cardId) ids[p.cardId]=true; });
+  if(state.guide && state.guide.cardId) ids[state.guide.cardId]=true;
   return ids;
 }
 function renderSpread(){
@@ -194,97 +260,159 @@ function renderSpread(){
   var q=$("question").value.trim();
   $("capture-question").textContent = q ? "Pregunta: "+q : "Pregunta: (sin pregunta — lectura general)";
   state.positions.forEach(function(p, idx){
-    var card=byId(p.cardId);
     var slot=document.createElement("div");
     slot.className="spread-slot";
-    slot.innerHTML =
-        '<div class="pos-label"><strong>Posición '+(idx+1)+'</strong>'+esc(labels[idx]||("Carta "+(idx+1)))+'</div>'
-        + tarotCardHTML(card, p.reversed, false)
+    slot.innerHTML = '<div class="pos-label"><strong>Posición '+(idx+1)+'</strong>'+esc(labels[idx]||("Carta "+(idx+1)))+'</div>';
+    if(!p.cardId){
+      // Vacía: en lugar de la imagen, botón para seleccionar la carta
+      slot.innerHTML += '<button class="tarot-card empty-card" data-idx="'+idx+'"><span class="empty-plus">+</span><span class="empty-text">Seleccionar<br>carta</span></button>'
+        + '<div class="small" style="text-align:center">Sin seleccionar</div>';
+      slot.querySelector(".empty-card").addEventListener("click", function(){ openChangePicker(idx); });
+    } else {
+      var card=byId(p.cardId);
+      slot.innerHTML += tarotCardHTML(card, p.reversed, false)
         + '<div class="small" style="text-align:center"><strong>'+esc(card.nombre)+'</strong><br>'+(p.reversed?"Invertida":"Al derecho")+'</div>'
         + '<div class="slot-actions">'
         + '<button data-act="view" data-idx="'+idx+'">Ver</button>'
-        + '<button data-act="change" data-idx="'+idx+'">Cambiar</button>'
         + '<button data-act="flip" data-idx="'+idx+'">Girar ↻</button>'
-        + (idx>0 ? '<button data-act="left" data-idx="'+idx+'">◀</button>' : "")
-        + (idx<state.positions.length-1 ? '<button data-act="right" data-idx="'+idx+'">▶</button>' : "")
         + '</div>';
-    slot.querySelector(".tarot-card").addEventListener("click", function(){ openCardModal(card, p.reversed); });
-    slot.querySelectorAll(".slot-actions button").forEach(function(btn){
-      btn.addEventListener("click", function(){
-        var act=btn.getAttribute("data-act"), i=parseInt(btn.getAttribute("data-idx"),10);
-        if(act==="view") openCardModal(byId(state.positions[i].cardId), state.positions[i].reversed);
-        if(act==="flip"){ state.positions[i].reversed=!state.positions[i].reversed; renderSpread(); }
-        if(act==="left"){ var t=state.positions[i-1]; state.positions[i-1]=state.positions[i]; state.positions[i]=t; renderSpread(); }
-        if(act==="right"){ var t2=state.positions[i+1]; state.positions[i+1]=state.positions[i]; state.positions[i]=t2; renderSpread(); }
-        if(act==="change") openChangePicker(i);
+      // Tocar la imagen vuelve a abrir el selector para cambiarla por otra
+      slot.querySelector(".tarot-card").addEventListener("click", function(){ openChangePicker(idx); });
+      slot.querySelectorAll(".slot-actions button").forEach(function(btn){
+        btn.addEventListener("click", function(){
+          var act=btn.getAttribute("data-act"), i=parseInt(btn.getAttribute("data-idx"),10);
+          if(act==="view") openCardModal(byId(state.positions[i].cardId), state.positions[i].reversed);
+          if(act==="flip"){ state.positions[i].reversed=!state.positions[i].reversed; renderSpread(); renderCapture(); refreshInterpretationIfExists(); }
+        });
       });
-    });
+    }
     wrap.appendChild(slot);
   });
-  $("spread-count").textContent = state.positions.length+" carta(s) en la mesa";
+  var selectedCount = state.positions.filter(function(p){ return !!p.cardId; }).length;
+  $("spread-count").textContent = selectedCount+" de "+state.positions.length+" carta(s) seleccionada(s)";
   // área de captura (para la imagen)
   renderCapture();
 }
 function renderGuide(){
   var zone=$("guide-zone");
-  if(!settings.showGuide || !state.guide){
+  if(!settings.showGuide){
     zone.innerHTML='<p class="muted">Carta guía desactivada. Activa el interruptor “Carta de fondo del mazo” para verla en todas las tiradas.</p>';
+    return;
+  }
+  if(!state.guide || !state.guide.cardId){
+    zone.innerHTML='<p><strong>✦ Carta guía · Fondo del mazo</strong> <span class="badge guide">Siempre visible</span></p>'
+      + '<button class="tarot-card empty-card" id="guide-select"><span class="empty-plus">+</span><span class="empty-text">Seleccionar<br>carta guía</span></button>'
+      + '<p class="muted">Toca para elegir la carta del fondo del mazo.</p>';
+    $("guide-select").addEventListener("click", function(){ openChangePicker(-1); });
     return;
   }
   var card=byId(state.guide.cardId);
   zone.innerHTML='<p><strong>✦ Carta guía · Fondo del mazo</strong> <span class="badge guide">Siempre visible</span></p>'
     + tarotCardHTML(card, state.guide.reversed, false, "guide")
     + '<p><strong>'+esc(card.nombre)+'</strong> · '+(state.guide.reversed?"Invertida":"Al derecho")+'</p>'
-    + '<p class="muted">Es el fondo de tu mazo: el tema silencioso que acompaña toda la lectura. No se repite con las cartas de la tirada.</p>'
-    + '<button class="btn small secondary" id="guide-flip">Girar ↻</button> '
-    + '<button class="btn small secondary" id="guide-change">Cambiar guía</button>';
-  zone.querySelector(".tarot-card").addEventListener("click", function(){ openCardModal(card, state.guide.reversed); });
-  $("guide-flip").addEventListener("click", function(){ state.guide.reversed=!state.guide.reversed; renderGuide(); renderCapture(); });
-  $("guide-change").addEventListener("click", function(){ openChangePicker(-1); });
+    + '<p class="muted">Es el fondo de tu mazo: el tema silencioso que acompaña toda la lectura. No se repite con las cartas de la tirada. Toca la imagen para cambiarla.</p>'
+    + '<button class="btn small secondary" id="guide-view">Ver</button> '
+    + '<button class="btn small secondary" id="guide-flip">Girar ↻</button>';
+  zone.querySelector(".tarot-card").addEventListener("click", function(){ openChangePicker(-1); });
+  $("guide-view").addEventListener("click", function(){ openCardModal(card, state.guide.reversed); });
+  $("guide-flip").addEventListener("click", function(){ state.guide.reversed=!state.guide.reversed; renderGuide(); renderCapture(); refreshInterpretationIfExists(); });
+}
+function formatFecha(d){
+  var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  return d.getDate()+" de "+meses[d.getMonth()]+" de "+d.getFullYear();
 }
 function renderCapture(){
-  // Mini resumen para la imagen descargable
+  // Imagen descargable: pregunta, fecha, ámbito, imágenes en el orden de la tirada y guía
   var q=$("question").value.trim();
-  var items=state.positions.map(function(p,i){
-    var c=byId(p.cardId);
-    return (i+1)+". "+c.nombre+" — "+(p.reversed?"Invertida":"Al derecho");
-  });
-  var g = state.guide ? byId(state.guide.cardId) : null;
-  $("capture-cards").innerHTML = items.map(function(t){ return "<li>"+esc(t)+"</li>"; }).join("")
-    + (g ? '<li><strong>Guía (fondo del mazo):</strong> '+esc(g.nombre)+' — '+(state.guide.reversed?"Invertida":"Al derecho")+'</li>' : "");
-  var brief = state.interpretation ? state.interpretation.split("\n").slice(0,6).join(" ") : "Pulsa Interpretar tirada para generar la lectura.";
-  $("capture-summary").textContent = brief.length>420 ? brief.slice(0,420)+"…" : brief;
+  var ctx=currentAmbito();
+  var dateEl=$("capture-date"); if(dateEl) dateEl.textContent=formatFecha(new Date());
+  var qEl=$("capture-question"); if(qEl) qEl.textContent = q ? "Pregunta: "+q : "Pregunta: (sin pregunta — lectura general)";
+  var aEl=$("capture-ambito"); if(aEl) aEl.textContent="Ámbito: "+(AMBITOS[ctx]||"Lectura general");
+  // Imágenes en el mismo orden en que están en la mesa
+  var grid=$("capture-images");
+  if(grid){
+    grid.innerHTML = state.positions.map(function(p,i){
+      if(!p.cardId) return '<div class="capture-card"><div class="cap-pos">Posición '+(i+1)+'</div><div class="cap-name">(sin seleccionar)</div></div>';
+      var c=byId(p.cardId);
+      var label=(positionLabels()[i]||("Carta "+(i+1)));
+      return '<div class="capture-card">'
+        + '<img src="'+cardImageSrc(c)+'" alt="'+esc(c.nombre)+'" class="'+(p.reversed?"inverted":"")+'" onerror="this.style.display=\'none\'">'
+        + '<div class="cap-pos">Posición '+(i+1)+' · '+esc(label)+'</div>'
+        + '<div class="cap-name">'+esc(c.nombre)+'</div>'
+        + '<div class="cap-sentido">'+(p.reversed?"⬇️ Invertida":"⬆️ Al derecho")+'</div>'
+        + '</div>';
+    }).join("");
+  }
+  var gEl=$("capture-guide");
+  if(gEl){
+    var g=(state.guide && state.guide.cardId) ? byId(state.guide.cardId) : null;
+    gEl.innerHTML = g
+      ? '<div class="capture-card" style="margin:0 auto"><img src="'+cardImageSrc(g)+'" alt="'+esc(g.nombre)+'" class="'+(state.guide.reversed?"inverted":"")+'" onerror="this.style.display=\'none\'"><div class="cap-pos">✦ Guía · Fondo del mazo</div><div class="cap-name">'+esc(g.nombre)+'</div><div class="cap-sentido">'+(state.guide.reversed?"⬇️ Invertida":"⬆️ Al derecho")+'</div></div>'
+      : "";
+  }
+  // Interpretación completa, no un resumen cortado
+  var sumEl=$("capture-summary");
+  if(sumEl) sumEl.textContent = state.interpretation || "Pulsa Interpretar tirada para generar la lectura.";
 }
 
-/* Cambiar una carta por otra del mazo (sin repetir) */
+/* Seleccionar / cambiar una carta, como en la Biblioteca: con filtros por arcanos y palos (sin repetir cartas ya en la mesa ni la guía) */
+var pickerFilter="todos";
 function openChangePicker(slotIdx){
   state.selectedSlot=slotIdx;
+  pickerFilter="todos";
   var used=usedCardIds(slotIdx);
   // Si es la guía, la guía misma no cuenta como usada
-  if(slotIdx===-1 && state.guide) delete used[state.guide.cardId];
+  if(slotIdx===-1 && state.guide && state.guide.cardId) delete used[state.guide.cardId];
   var available=CARDS.filter(function(c){ return !used[c.id]; });
   $("modal-content").innerHTML =
-      '<h2>Elige otra carta</h2>'
-    + '<p class="muted">Solo se muestran las cartas que no están ya en la mesa ni como guía. Toca una para reemplazar.</p>'
+      '<h2>'+(slotIdx===-1 ? 'Elige la carta guía' : 'Seleccionar carta')+'</h2>'
+    + '<p class="muted">Como en la Biblioteca: filtra por arcanos o por palo. Solo se muestran las cartas que no están ya en la mesa ni como guía.</p>'
+    + '<div class="chips" id="picker-filters">'
+    + '<button class="chip active" data-filter="todos">Todas</button>'
+    + '<button class="chip" data-filter="mayores">Arcanos Mayores</button>'
+    + '<button class="chip" data-filter="menores">Arcanos Menores</button>'
+    + '<button class="chip" data-filter="Bastos">🔥 Bastos</button>'
+    + '<button class="chip" data-filter="Copas">💧 Copas</button>'
+    + '<button class="chip" data-filter="Espadas">⚔️ Espadas</button>'
+    + '<button class="chip" data-filter="Oros">🪙 Oros</button>'
+    + '</div>'
+    + '<p class="small muted" id="picker-count"></p>'
     + '<label for="picker-search">Buscar carta</label><input type="search" id="picker-search" placeholder="Ej. La Luna, As de Oros…">'
     + '<div id="picker-grid" class="grid-library" style="margin-top:12px"></div>'
     + '<div style="text-align:center;margin-top:10px"><button class="btn ghost" id="picker-cancel">Cancelar</button></div>';
   $("modal").style.display="flex";
-  var drawPicker=function(q){
-    q=(q||"").toLowerCase();
-    var list=available.filter(function(c){ return !q || (c.nombre+" "+(c.palo||"")).toLowerCase().indexOf(q)>=0; });
-    $("picker-grid").innerHTML=list.map(miniCardHTML).join("") || '<p class="muted">Sin resultados.</p>';
+  var drawPicker=function(){
+    var q=($("picker-search").value||"").toLowerCase();
+    var list=available.filter(function(c){
+      if(pickerFilter==="mayores" && c.arcano!=="Mayor") return false;
+      if(pickerFilter==="menores" && c.arcano!=="Menor") return false;
+      if(["Bastos","Copas","Espadas","Oros"].indexOf(pickerFilter)>=0 && c.palo!==pickerFilter) return false;
+      if(q && (c.nombre+" "+c.keywords.join(" ")+" "+(c.palo||"")).toLowerCase().indexOf(q)<0) return false;
+      return true;
+    });
+    // Mismo orden que la Biblioteca: corte primero en cada palo
+    list.sort(ordenBiblioteca);
+    $("picker-count").textContent=list.length+" carta(s) disponible(s)";
+    $("picker-grid").innerHTML=list.map(miniCardHTML).join("") || '<p class="muted">Sin resultados. Prueba otro filtro.</p>';
     document.querySelectorAll("#picker-grid .mini-card").forEach(function(el){
       el.addEventListener("click", function(){
         var id=el.getAttribute("data-card");
-        if(slotIdx===-1){ state.guide={cardId:id, reversed: Math.random()<0.22}; renderGuide(); }
+        if(slotIdx===-1){ state.guide={cardId:id, reversed: false}; renderGuide(); }
         else { state.positions[slotIdx]={cardId:id, reversed: state.positions[slotIdx].reversed}; renderSpread(); }
-        closeModal(); renderCapture(); toast("Carta cambiada ✦");
+        closeModal(); renderCapture(); refreshInterpretationIfExists(); toast("Carta seleccionada ✦");
       });
     });
   };
-  drawPicker("");
-  $("picker-search").addEventListener("input", function(e){ drawPicker(e.target.value); });
+  document.querySelectorAll("#picker-filters .chip").forEach(function(chip){
+    chip.addEventListener("click", function(){
+      document.querySelectorAll("#picker-filters .chip").forEach(function(c){ c.classList.remove("active"); });
+      chip.classList.add("active");
+      pickerFilter=chip.getAttribute("data-filter");
+      drawPicker();
+    });
+  });
+  drawPicker();
+  $("picker-search").addEventListener("input", drawPicker);
   $("picker-cancel").addEventListener("click", closeModal);
 }
 
@@ -296,23 +424,34 @@ document.querySelectorAll("#spread-presets .chip").forEach(function(chip){
     state.spread=chip.getAttribute("data-spread");
     $("custom-matrix").style.display = state.spread==="custom" ? "block" : "none";
     if(state.spread==="custom"){ state.rows=parseInt($("custom-rows").value,10); state.cols=parseInt($("custom-cols").value,10); }
+    // Actualizar en automático, conservando las cartas ya seleccionadas
+    resizeSpreadPreserve();
   });
 });
-$("custom-rows").addEventListener("change", function(){ state.rows=Math.max(1,Math.min(5,parseInt(this.value,10)||3)); });
-$("custom-cols").addEventListener("change", function(){ state.cols=Math.max(1,Math.min(5,parseInt(this.value,10)||3)); });
+$("custom-rows").addEventListener("change", function(){ state.rows=Math.max(1,Math.min(5,parseInt(this.value,10)||3)); if(state.spread==="custom") resizeSpreadPreserve(); });
+$("custom-cols").addEventListener("change", function(){ state.cols=Math.max(1,Math.min(5,parseInt(this.value,10)||3)); if(state.spread==="custom") resizeSpreadPreserve(); });
+/* Ámbito: se elige en Tipo de tirada y se muestra en la Interpretación, carta por carta */
+document.querySelectorAll("#ambito-presets .chip").forEach(function(chip){
+  chip.addEventListener("click", function(){
+    document.querySelectorAll("#ambito-presets .chip").forEach(function(c){ c.classList.remove("active"); });
+    chip.classList.add("active");
+    state.ambito=chip.getAttribute("data-ambito");
+    state.interpretation="";
+    $("interpretation-box").innerHTML='<p class="muted">Ámbito: <strong>'+esc(AMBITOS[state.ambito])+'</strong>. Pulsa <strong>Interpretar tirada</strong> para leerla en ese ámbito.</p>';
+    $("save-area").style.display="none";
+    renderCapture();
+  });
+});
 $("guide-toggle").checked = !!settings.showGuide;
 $("guide-toggle").addEventListener("change", function(){
   settings.showGuide=this.checked; saveSettings();
-  if(settings.showGuide && !state.guide && state.positions.length){
-    var used=usedCardIds(-1); var rest=CARDS.filter(function(c){ return !used[c.id]; });
-    var pick=shuffle(rest)[0]; state.guide={cardId:pick.id, reversed: Math.random()<0.22};
-  }
+  if(settings.showGuide && !state.guide) state.guide={cardId:null, reversed:false};
   if(!settings.showGuide) state.guide=null;
   renderGuide(); renderCapture();
 });
 $("question").addEventListener("input", function(){ renderCapture(); });
-$("btn-draw").addEventListener("click", function(){ drawSpread(); toast("Tirada lista ✦"); });
-$("btn-reshuffle").addEventListener("click", function(){ drawSpread(); });
+$("btn-draw").addEventListener("click", function(){ drawSpread(); toast("Tirada lista: selecciona tus cartas ✦"); });
+$("btn-reshuffle").addEventListener("click", function(){ drawSpread(); toast("Tirada vaciada: vuelve a seleccionar ✦"); });
 $("btn-new-question").addEventListener("click", function(){ $("question").value=""; $("question").focus(); });
 
 
@@ -324,103 +463,51 @@ function contextForQuestion(q){
   if(/salud|cuerpo|enferm|dolor|ansiedad|sueño|energ/.test(s)) return "salud";
   return "general";
 }
-function buildInterpretation(){
-  if(!state.positions.length){ toast("Primero haz una tirada."); return; }
+/* Interpretación local por reglas (respaldo cuando no hay API Key o falla la IA) */
+function buildLocalInterpretation(){
+  if(!state.positions.length){ toast("Primero haz una tirada."); return ""; }
+  if(!allSelected()){ toast("Faltan cartas por seleccionar. Toca “Seleccionar carta” en cada posición."); return ""; }
   var q=$("question").value.trim();
-  var ctx=contextForQuestion(q||"");
-  var ctxLabel={amor:"Amor", trabajo:"Trabajo y finanzas", salud:"Salud", general:"Lectura general"}[ctx];
-  var dims=gridDims();
+  var ctx=currentAmbito();
+  var ctxLabel=AMBITOS[ctx]||"Lectura general";
   var lines=[];
   lines.push("✦ INTERPRETACIÓN — TAROT RIDER-WAITE (guía de práctica)");
   lines.push("");
   lines.push("Pregunta: "+(q||"(sin pregunta — lectura general)"));
-  lines.push("Enfoque detectado: "+ctxLabel+".");
+  lines.push("Ámbito: "+ctxLabel+".");
   lines.push("");
-  lines.push("⚠️ Esto es una guía de práctica para aprender a leer el tarot, no una predicción. Las cartas muestran temas y posibilidades para reflexionar; tus decisiones son tuyas. Si tu pregunta es de salud, dinero o una situación grave, busca también a un profesional.");
+  lines.push("⚠️ Esto es una guía de práctica para aprender a leer el tarot, no una predicción.");
   lines.push("");
-  lines.push("── CARTA POR CARTA: POR QUÉ ESTÁ AHÍ ──");
+  lines.push("── CARTA POR CARTA ──");
   state.positions.forEach(function(p,i){
     var c=byId(p.cardId);
     var sentido=p.reversed?"Invertida":"Al derecho";
     var base=p.reversed?c.invertido:c.derecho;
-    var contexto = ctx==="amor"?c.amor : ctx==="trabajo"?c.trabajo : ctx==="salud"?c.salud : base;
     var label=(positionLabels()[i]||("Carta "+(i+1)));
     lines.push("");
     lines.push((i+1)+". "+c.nombre+" ("+sentido+") — "+label);
     lines.push("   Palabras clave: "+c.keywords.join(", ")+".");
-    lines.push("   Por qué importa aquí: "+base);
-    if(ctx!=="general") lines.push("   En tu tema ("+ctxLabel.toLowerCase()+"): "+contexto);
+    lines.push("   Significado: "+base);
+    if(ctx!=="general"){
+      // Solo el sentido de la carta: si está al derecho, solo Derecho; si está invertida, solo Invertido
+      var contexto = ctx==="amor"?c.amor : ctx==="trabajo"?c.trabajo : c.salud;
+      var ctxParts=contexto.split("Invertido:");
+      var ctxTxt = p.reversed ? (ctxParts[1]||"").trim() : ctxParts[0].replace(/^Derecho:\s*/,"").trim();
+      lines.push("   "+ctxLabel+" — "+(p.reversed?"⬇️ Invertido: ":"⬆️ Derecho: ")+ctxTxt);
+    }
   });
-  if(state.guide){
+  if(state.guide && state.guide.cardId){
     var g=byId(state.guide.cardId);
     lines.push("");
     lines.push("✦ CARTA GUÍA — FONDO DEL MAZO: "+g.nombre+" ("+(state.guide.reversed?"Invertida":"Al derecho")+")");
-    lines.push("   Esta carta no salió en la tirada: es el fondo del mazo, el tema silencioso que acompaña toda la lectura.");
     lines.push("   Su mensaje: "+(state.guide.reversed?g.invertido:g.derecho));
-    lines.push("   Léela como el consejo de fondo: si todo lo demás se nubla, vuelve a esta carta.");
-  }
-  // Lectura por filas y columnas (matrices)
-  if(isMatrix()){
-    lines.push("");
-    lines.push("── HISTORIA FILA POR FILA ──");
-    for(var r=0;r<dims.rows;r++){
-      var rowCards=[];
-      for(var c2=0;c2<dims.cols;c2++){ var p2=state.positions[r*dims.cols+c2]; if(p2) rowCards.push(byId(p2.cardId).nombre+(p2.reversed?" (inv.)":"")); }
-      lines.push("Fila "+(r+1)+": "+rowCards.join(" → ")+".");
-      lines.push("   Esta fila habla de una secuencia: lo primero abre el tema, lo del medio lo desarrolla y lo último lo cierra o lo transforma. Léela como una frase completa, no como cartas sueltas.");
+    if(ctx!=="general"){
+      var gctx = ctx==="amor"?g.amor : ctx==="trabajo"?g.trabajo : g.salud;
+      var gParts=gctx.split("Invertido:");
+      var gTxt = state.guide.reversed ? (gParts[1]||"").trim() : gParts[0].replace(/^Derecho:\s*/,"").trim();
+      lines.push("   "+ctxLabel+" — "+(state.guide.reversed?"⬇️ Invertido: ":"⬆️ Derecho: ")+gTxt);
     }
-    lines.push("");
-    lines.push("── HISTORIA COLUMNA POR COLUMNA ──");
-    for(var c3=0;c3<dims.cols;c3++){
-      var colCards=[];
-      for(var r2=0;r2<dims.rows;r2++){ var p3=state.positions[r2*dims.cols+c3]; if(p3) colCards.push(byId(p3.cardId).nombre+(p3.reversed?" (inv.)":"")); }
-      lines.push("Columna "+(c3+1)+": "+colCards.join(" → ")+".");
-      lines.push("   Esta columna es un hilo vertical: sigue un mismo aspecto (por ejemplo, lo emocional, lo práctico o lo mental) de arriba a abajo y mira cómo cambia.");
-    }
-    // Centro y esquinas
-    if(dims.rows%2===1 && dims.cols%2===1){
-      var centerIdx=Math.floor(dims.rows/2)*dims.cols+Math.floor(dims.cols/2);
-      var cc=byId(state.positions[centerIdx].cardId);
-      lines.push("");
-      lines.push("── CARTA CENTRAL ──");
-      lines.push("La carta central es "+cc.nombre+" ("+(state.positions[centerIdx].reversed?"invertida":"al derecho")+"). Es el corazón de la tirada: el tema alrededor del cual gira todo lo demás. "+(state.positions[centerIdx].reversed?cc.invertido:cc.derecho));
-    }
-    var corners=[0, dims.cols-1, (dims.rows-1)*dims.cols, dims.rows*dims.cols-1];
-    var cornerNames=corners.filter(function(idx,ix){ return corners.indexOf(idx)===ix; }).map(function(idx){ var c4=byId(state.positions[idx].cardId); return c4.nombre+(state.positions[idx].reversed?" (inv.)":""); });
-    lines.push("");
-    lines.push("── ESQUINAS ──");
-    lines.push("Esquinas: "+cornerNames.join(" · ")+".");
-    lines.push("Las esquinas marcan el marco de la lectura: la primera esquina es el punto de partida, la última es hacia dónde apunta todo. Si las esquinas se contradicen, la lectura habla de una tensión entre el inicio y el destino; si se parecen, el camino es coherente.");
-  } else if(state.spread==="3" || state.spread==="5"){
-    lines.push("");
-    lines.push("── LA HISTORIA COMPLETA ──");
-    var seq=state.positions.map(function(p){ var c=byId(p.cardId); return c.nombre+(p.reversed?" (inv.)":""); }).join(" → ");
-    lines.push(seq+".");
-    lines.push("Léela como una frase: el pasado (o el origen) explica el presente, y el presente apunta al consejo y al resultado. Si una carta invertida aparece en medio, es el nudo de la historia: ahí está el aprendizaje.");
   }
-  // Patrones: palos, mayores, invertidas
-  var counts={Mayor:0, Bastos:0, Copas:0, Espadas:0, Oros:0};
-  var inv=0;
-  state.positions.forEach(function(p){ var c=byId(p.cardId); if(c.arcano==="Mayor") counts.Mayor++; else counts[c.palo]++; if(p.reversed) inv++; });
-  lines.push("");
-  lines.push("── LO QUE SE REPITE: PATRONES ──");
-  lines.push("Arcanos Mayores: "+counts.Mayor+" de "+state.positions.length+". "+(counts.Mayor>=Math.ceil(state.positions.length/2) ? "Predominan: es una lectura de temas grandes, de lecciones de vida, no solo de detalles del día a día." : counts.Mayor===0 ? "No hay Arcanos Mayores: la lectura habla de lo cotidiano y lo práctico, de cosas que puedes mover con acciones concretas." : "Hay algunos Arcanos Mayores: los temas grandes se mezclan con lo cotidiano."));
-  var suitNames=[["Bastos",counts.Bastos],["Copas",counts.Copas],["Espadas",counts.Espadas],["Oros",counts.Oros]].sort(function(a,b){ return b[1]-a[1]; });
-  if(suitNames[0][1]>0){
-    var top=suitNames[0];
-    var tema={Bastos:"acción, pasión y creatividad", Copas:"emociones, amor e intuición", Espadas:"mente, verdad y decisiones", Oros:"dinero, trabajo y cuerpo"}[top[0]];
-    lines.push("Palo predominante: "+top[0]+" ("+top[1]+" carta(s)) — el tema de fondo es "+tema+".");
-    var others=suitNames.filter(function(s){ return s[1]===0; }).map(function(s){ return s[0]; });
-    if(others.length) lines.push("Palos ausentes: "+others.join(", ")+" — esos temas casi no aparecen en esta lectura; puede ser un ángulo que falta mirar.");
-  }
-  lines.push("Cartas invertidas: "+inv+" de "+state.positions.length+". "+(inv===0?"Ninguna invertida: la energía fluye directa; la lectura es más sencilla de leer.": inv>=Math.ceil(state.positions.length/2)?"Más de la mitad invertidas: hay bloqueos, retrasos o cosas que se viven por dentro. No es 'malo': es una invitación a revisar qué está atorado.":"Algunas invertidas: marcan los puntos de fricción o de aprendizaje; léelas como 'esto pide atención', no como castigo."));
-  lines.push("");
-  lines.push("── CONSEJO FINAL ──");
-  var last=byId(state.positions[state.positions.length-1].cardId);
-  var guideTxt = state.guide ? " Y tu carta guía, "+byId(state.guide.cardId).nombre+", te recuerda el fondo: "+(state.guide.reversed?byId(state.guide.cardId).invertido:byId(state.guide.cardId).derecho) : "";
-  lines.push("Si te quedas con una sola idea, que sea esta: la última carta, "+last.nombre+", cierra la lectura con su consejo. "+(state.positions[state.positions.length-1].reversed?last.invertido:last.derecho)+guideTxt);
-  lines.push("");
-  lines.push("Pregunta para llevarte: ¿qué acción pequeña y concreta puedes hacer esta semana a partir de lo que viste aquí?");
   var text=lines.join("\n");
   state.interpretation=text;
   $("interpretation-box").innerHTML='<div class="interpretation">'+esc(text)+'</div>';
@@ -428,49 +515,202 @@ function buildInterpretation(){
   renderCapture();
   return text;
 }
+
+/* Interpretación: solo la local, por reglas del código (sin IA) */
+function buildInterpretation(){
+  buildLocalInterpretation();
+}
 $("btn-interpret").addEventListener("click", function(){ buildInterpretation(); });
 
-/* ---------- Guardar como imagen ---------- */
+/* ---------- Guardar como imagen (canvas nativo, sin html2canvas) ---------- */
+// Antes fallaba con html2canvas cuando la captura llevaba imágenes.
+// Ahora se dibuja directo en un canvas: no necesita internet ni librería externa.
+function loadImg(src){
+  return new Promise(function(resolve){
+    var done=false;
+    var finish=function(v){ if(!done){ done=true; resolve(v); } };
+    var img=new Image();
+    img.onload=function(){ finish(img); };
+    img.onerror=function(){ finish(null); };
+    // Si la imagen no carga en 3 s (p. ej. al abrir con doble clic), no quedarse colgado
+    setTimeout(function(){ finish(null); }, 3000);
+    img.src=src;
+  });
+}
+function wrapText(ctx, text, maxWidth){
+  var lines=[];
+  String(text||"").split("\n").forEach(function(par){
+    var words=par.split(/\s+/).filter(Boolean);
+    var line="";
+    words.forEach(function(w){
+      var test=line?line+" "+w:w;
+      if(ctx.measureText(test).width>maxWidth && line){ lines.push(line); line=w; }
+      else line=test;
+    });
+    if(line) lines.push(line);
+    if(!words.length) lines.push("");
+  });
+  return lines;
+}
+function drawCardImage(ctx, img, x, y, w, h, reversed, fallbackName){
+  if(!img){
+    // Respaldo sin foto: cuadro con el nombre, para que la imagen siempre se pueda descargar
+    ctx.fillStyle="#2a1650"; ctx.fillRect(x,y,w,h);
+    ctx.strokeStyle="#d4af37"; ctx.lineWidth=2; ctx.strokeRect(x,y,w,h);
+    ctx.fillStyle="#ffffff"; ctx.font="bold 20px sans-serif"; ctx.textAlign="center";
+    wrapText(ctx, fallbackName||"Sin imagen", w-20).forEach(function(l, idx){
+      ctx.fillText(l, x+w/2, y+h/2-10+idx*24);
+    });
+    return;
+  }
+  ctx.save();
+  // Esquinas redondeadas
+  ctx.beginPath();
+  var r=12;
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  ctx.clip();
+  if(reversed){ ctx.translate(x+w/2, y+h/2); ctx.rotate(Math.PI); ctx.drawImage(img, -w/2, -h/2, w, h); }
+  else ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+  ctx.strokeStyle="#d4af37"; ctx.lineWidth=2; ctx.strokeRect(x,y,w,h);
+}
+function generateCaptureCanvas(includeImages){
+  if(includeImages===undefined) includeImages=true;
+  return new Promise(function(resolve, reject){
+    if(!state.positions.length) return reject(new Error("sin tirada"));
+    if(!allSelected()) return reject(new Error("faltan cartas"));
+    if(!state.interpretation) buildLocalInterpretation();
+    var q=$("question").value.trim();
+    var ctx2=currentAmbito();
+    var W=1000, pad=44, gap=16;
+    var cols=Math.min(5, Math.max(1, state.positions.length));
+    var cardW=Math.floor((W-pad*2-gap*(cols-1))/cols);
+    var cardH=Math.floor(cardW*1.5);
+    // Cargar imágenes de las cartas y de la guía (si includeImages es false, se dibujan cuadros con el nombre)
+    var jobs=state.positions.map(function(p){ return (includeImages && p.cardId) ? loadImg(cardImageSrc(byId(p.cardId))) : Promise.resolve(null); });
+    var guideJob=(includeImages && state.guide && state.guide.cardId) ? loadImg(cardImageSrc(byId(state.guide.cardId))) : Promise.resolve(null);
+    Promise.all(jobs.concat([guideJob])).then(function(imgs){
+      var guideImg=imgs[imgs.length-1];
+      var cardImgs=imgs.slice(0, state.positions.length);
+      // Medir la interpretación para calcular la altura
+      var tmp=document.createElement("canvas").getContext("2d");
+      tmp.font="20px sans-serif";
+      var interpLines=wrapText(tmp, state.interpretation||"", W-pad*2);
+      var rows=Math.ceil(state.positions.length/cols);
+      var cardsH=rows*(cardH+62)+20;
+      var hasGuide=!!(state.guide && state.guide.cardId);
+      var guideH=hasGuide ? (cardH+62+40) : 0;
+      var interpH=interpLines.length*28+60;
+      var H=pad+90+40+30+cardsH+guideH+interpH+60;
+      var canvas=document.createElement("canvas");
+      canvas.width=W; canvas.height=H;
+      var ctx=canvas.getContext("2d");
+      // Fondo
+      ctx.fillStyle="#1e0f3d"; ctx.fillRect(0,0,W,H);
+      var y=pad;
+      ctx.fillStyle="#d4af37"; ctx.font="bold 38px serif"; ctx.textAlign="center";
+      ctx.fillText("🌙 Tarot Rider-Waite ✦", W/2, y+38); y+=62;
+      ctx.fillStyle="#c9b8e8"; ctx.font="20px sans-serif";
+      ctx.fillText(formatFecha(new Date()), W/2, y+20); y+=36;
+      ctx.fillStyle="#ffffff"; ctx.font="bold 24px sans-serif";
+      wrapText(ctx, "Pregunta: "+(q||"(sin pregunta — lectura general)"), W-pad*2).forEach(function(l){ ctx.fillText(l, W/2, y+24); y+=28; });
+      ctx.fillStyle="#c9b8e8"; ctx.font="20px sans-serif";
+      ctx.fillText("Ámbito: "+(AMBITOS[ctx2]||"Lectura general"), W/2, y+22); y+=44;
+      // Cartas en orden
+      state.positions.forEach(function(p,i){
+        var col=i%cols, row=Math.floor(i/cols);
+        var x=pad+col*(cardW+gap), cy=y+row*(cardH+62);
+        var c=byId(p.cardId);
+        drawCardImage(ctx, cardImgs[i], x, cy, cardW, cardH, p.reversed, c.nombre);
+        ctx.fillStyle="#c9b8e8"; ctx.font="17px sans-serif"; ctx.textAlign="center";
+        ctx.fillText("Posición "+(i+1)+" · "+(positionLabels()[i]||("Carta "+(i+1))), x+cardW/2, cy+cardH+22);
+        ctx.fillStyle="#ffffff"; ctx.font="bold 19px sans-serif";
+        ctx.fillText(c.nombre, x+cardW/2, cy+cardH+44);
+        ctx.fillStyle="#d4af37"; ctx.font="17px sans-serif";
+        ctx.fillText(p.reversed?"⬇️ Invertida":"⬆️ Al derecho", x+cardW/2, cy+cardH+62);
+      });
+      y+=cardsH;
+      // Guía
+      if(hasGuide){
+        var g=byId(state.guide.cardId);
+        var gx=(W-cardW)/2;
+        drawCardImage(ctx, guideImg, gx, y, cardW, cardH, state.guide.reversed, g.nombre);
+        ctx.fillStyle="#c9b8e8"; ctx.font="17px sans-serif"; ctx.textAlign="center";
+        ctx.fillText("✦ Guía · Fondo del mazo", W/2, y+cardH+22);
+        ctx.fillStyle="#ffffff"; ctx.font="bold 19px sans-serif";
+        ctx.fillText(g.nombre, W/2, y+cardH+44);
+        ctx.fillStyle="#d4af37"; ctx.font="17px sans-serif";
+        ctx.fillText(state.guide.reversed?"⬇️ Invertida":"⬆️ Al derecho", W/2, y+cardH+62);
+        y+=guideH;
+      }
+      // Interpretación completa
+      ctx.fillStyle="#d4af37"; ctx.font="bold 24px sans-serif"; ctx.textAlign="left";
+      ctx.fillText("Interpretación", pad, y+28); y+=48;
+      ctx.fillStyle="#ffffff"; ctx.font="20px sans-serif";
+      interpLines.forEach(function(l){ ctx.fillText(l, pad, y+22); y+=28; });
+      y+=30;
+      ctx.fillStyle="#c9b8e8"; ctx.font="17px sans-serif"; ctx.textAlign="center";
+      ctx.fillText("Guía de práctica para aprender tarot · No es una predicción", W/2, y+20);
+      resolve(canvas);
+    }).catch(reject);
+  });
+}
+/* Al abrir con doble clic (file://) el navegador bloquea exportar un canvas
+   con fotos locales ("tainted canvas") y toDataURL falla. Por eso, si eso pasa,
+   se vuelve a generar la imagen SIN fotos (con cuadros y nombres) para que
+   SIEMPRE se descargue algo. Para que salgan las fotos, abre la app con el
+   servidor local: en la carpeta, `npm run serve` o `python3 -m http.server 8080`,
+   y abre http://localhost:8080 */
+function downloadCanvas(canvas){
+  var link=document.createElement("a");
+  var date=new Date().toISOString().slice(0,10);
+  link.download="tarot-tirada-"+date+".png";
+  link.href=canvas.toDataURL("image/png"); // aquí es donde falla si el canvas está "contaminado"
+  link.click();
+}
 function downloadImage(){
   if(!state.positions.length){ toast("Primero haz una tirada."); return; }
-  if(!state.interpretation) buildInterpretation();
-  var area=$("capture-area");
-  area.style.display="block";
-  var doCanvas=function(){
-    if(typeof html2canvas==="undefined"){ area.style.display="none"; toast("No hay conexión para cargar html2canvas. Conéctate a internet una vez o usa 'Guardar en diario'."); return; }
-    html2canvas(area, { backgroundColor:"#1e0f3d", scale:2 }).then(function(canvas){
-      var link=document.createElement("a");
-      var date=new Date().toISOString().slice(0,10);
-      link.download="tarot-tirada-"+date+".png";
-      link.href=canvas.toDataURL("image/png");
-      link.click();
-      area.style.display="none";
+  if(!allSelected()){ toast("Faltan cartas por seleccionar."); return; }
+  toast("Generando imagen…");
+  generateCaptureCanvas(true).then(function(canvas){
+    try{
+      downloadCanvas(canvas);
       toast("Imagen descargada ✦");
-    }).catch(function(){ area.style.display="none"; toast("No se pudo generar la imagen. Inténtalo de nuevo."); });
-  };
-  // Dar tiempo a que el área se pinte antes de capturarla
-  setTimeout(doCanvas, 80);
+    }catch(err){
+      console.warn("Canvas con fotos bloqueado, reintento sin fotos:", err);
+      generateCaptureCanvas(false).then(function(canvas2){
+        downloadCanvas(canvas2);
+        toast("Imagen descargada (sin fotos: abre la app con el servidor local para que salgan las fotos) ✦");
+      }).catch(function(err2){
+        console.warn("Tampoco sin fotos:", err2);
+        toast("No se pudo generar la imagen: "+(err2 && err2.message ? err2.message : "error desconocido"));
+      });
+    }
+  }).catch(function(err){
+    console.warn("No se pudo generar la imagen:", err);
+    toast("No se pudo generar la imagen: "+(err && err.message ? err.message : "inténtalo de nuevo"));
+  });
 }
 $("btn-download-img").addEventListener("click", downloadImage);
 $("btn-share-img").addEventListener("click", function(){
   if(!state.positions.length){ toast("Primero haz una tirada."); return; }
-  if(!state.interpretation) buildInterpretation();
-  var area=$("capture-area"); area.style.display="block";
-  setTimeout(function(){
-    if(typeof html2canvas==="undefined"){ area.style.display="none"; toast("Necesitas internet una vez para cargar html2canvas."); return; }
-    html2canvas(area, { backgroundColor:"#1e0f3d", scale:2 }).then(function(canvas){
-      area.style.display="none";
-      canvas.toBlob(function(blob){
-        var file=new File([blob], "tarot-tirada.png", {type:"image/png"});
-        if(navigator.canShare && navigator.canShare({files:[file]})){
-          navigator.share({ files:[file], title:"Mi tirada de Tarot Rider-Waite", text:($("question").value.trim()||"Mi tirada de tarot") }).catch(function(){});
-        } else {
-          var link=document.createElement("a"); link.download="tarot-tirada.png"; link.href=URL.createObjectURL(blob); link.click();
-          toast("Compartir no disponible: se descargó la imagen.");
-        }
-      }, "image/png");
-    }).catch(function(){ area.style.display="none"; toast("No se pudo generar la imagen."); });
-  }, 80);
+  if(!allSelected()){ toast("Faltan cartas por seleccionar."); return; }
+  var doShare=function(canvas){
+    canvas.toBlob(function(blob){
+      if(!blob){ // canvas contaminado: reintentar sin fotos
+        generateCaptureCanvas(false).then(doShare).catch(function(){ toast("No se pudo generar la imagen."); });
+        return;
+      }
+      var file=new File([blob], "tarot-tirada.png", {type:"image/png"});
+      if(navigator.canShare && navigator.canShare({files:[file]})){
+        navigator.share({ files:[file], title:"Mi tirada de Tarot Rider-Waite", text:($("question").value.trim()||"Mi tirada de tarot") }).catch(function(){});
+      } else {
+        var link=document.createElement("a"); link.download="tarot-tirada.png"; link.href=URL.createObjectURL(blob); link.click();
+        toast("Compartir no disponible: se descargó la imagen.");
+      }
+    }, "image/png");
+  };
+  generateCaptureCanvas(true).then(doShare).catch(function(){ toast("No se pudo generar la imagen."); });
 });
 
 /* ---------- Diario ---------- */
@@ -478,14 +718,16 @@ function loadDiary(){ try{ return JSON.parse(localStorage.getItem(DIARY_KEY)||"[
 function saveDiary(list){ try{ localStorage.setItem(DIARY_KEY, JSON.stringify(list)); }catch(e){ toast("No se pudo guardar (almacenamiento lleno)."); } }
 $("btn-save-diary").addEventListener("click", function(){
   if(!state.positions.length){ toast("Primero haz una tirada."); return; }
-  if(!state.interpretation) buildInterpretation();
+  if(!allSelected()){ toast("Faltan cartas por seleccionar."); return; }
+  if(!state.interpretation) buildLocalInterpretation(); // local síncrona para la imagen/diario, la IA ya se usó al pulsar Interpretar
   var entry={
     id: Date.now(),
     fecha: new Date().toISOString(),
     pregunta: $("question").value.trim(),
+    ambito: AMBITOS[currentAmbito()]||"Lectura general",
     spread: state.spread==="custom" ? (state.rows+"x"+state.cols+" personalizada") : state.spread,
     cartas: state.positions.map(function(p,i){ var c=byId(p.cardId); return {pos:i+1, nombre:c.nombre, sentido:p.reversed?"Invertida":"Al derecho"}; }),
-    guia: state.guide ? { nombre: byId(state.guide.cardId).nombre, sentido: state.guide.reversed?"Invertida":"Al derecho" } : null,
+    guia: (state.guide && state.guide.cardId) ? { nombre: byId(state.guide.cardId).nombre, sentido: state.guide.reversed?"Invertida":"Al derecho" } : null,
     interpretacion: state.interpretation
   };
   var list=loadDiary(); list.unshift(entry); saveDiary(list);
@@ -546,3 +788,6 @@ renderDiary();
 drawSpread();
 showView("spread");
 })();
+
+
+

@@ -83,14 +83,25 @@ button{font-family:inherit;cursor:pointer}
 .mini-card .num{font-size:.78rem;color:var(--gold-light);letter-spacing:.08em;text-transform:uppercase}
 .mini-card .nm{font-weight:700;margin:4px 0}
 .mini-card .kw{font-size:.82rem;color:var(--muted)}
-/* ---- Carta de tarot dibujada con CSS ---- */
+/* ---- Carta de tarot: imagen con tamaño estándar ---- */
+/* La caja siempre mide lo mismo (118x196, proporción 2:3). La imagen, mida
+   lo que mida en píxeles, se ajusta con object-fit:cover: llena la caja,
+   se recorta centrada si sobra, y nunca se deforma ni se estira. */
 .tarot-card{
-  width:118px;height:196px;flex:none;border-radius:12px;position:relative;
+  width:118px;height:196px;aspect-ratio:2 / 3;flex:none;border-radius:12px;position:relative;
   border:2px solid var(--gold);overflow:hidden;cursor:pointer;
   background:linear-gradient(165deg,#3b1a6e,#1a0b38 60%,#2b1450);
   box-shadow:var(--shadow);transition:transform .15s ease;
+  text-align:center;color:var(--text);
+}
+.tarot-card .c-img{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;object-position:center;display:block;
+}
+.tarot-card .c-fallback{
+  position:absolute;inset:0;
   display:flex;flex-direction:column;align-items:center;justify-content:space-between;
-  padding:10px 8px;text-align:center;color:var(--text);
+  padding:10px 8px;
 }
 .tarot-card:hover{transform:translateY(-3px)}
 .tarot-card .c-num{font-size:.72rem;letter-spacing:.12em;color:var(--gold-light);font-weight:700}
@@ -106,7 +117,22 @@ button{font-family:inherit;cursor:pointer}
 }
 .tarot-card.back .moon{font-size:2.4rem}
 .tarot-card.back .back-text{font-size:.72rem;color:var(--gold-light);letter-spacing:.15em}
-.tarot-card.large{width:170px;height:282px;padding:14px 10px}
+/* Posición vacía: botón Seleccionar carta en lugar de la imagen */
+.tarot-card.empty-card{
+  background:rgba(139,92,246,.08);border:2px dashed var(--violet-light);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  color:var(--violet-light);font-family:inherit;
+}
+.tarot-card.empty-card:hover{border-color:var(--gold);color:var(--gold-light);transform:translateY(-3px)}
+.empty-plus{font-size:2.2rem;line-height:1;font-weight:700}
+.empty-text{font-size:.9rem;font-weight:700;line-height:1.3}
+.tarot-card.large{width:170px;height:282px}
+.tarot-card.large .c-fallback{padding:14px 10px}
+.mini-card{overflow:hidden;padding:0}
+.mini-card .num,.mini-card .nm,.mini-card .kw{padding-left:12px;padding-right:12px}
+.mini-card .num{padding-top:10px}
+.mini-card .kw{padding-bottom:12px}
+.mini-img{width:100%;height:96px;object-fit:cover;object-position:center;display:block;margin-bottom:8px}
 .tarot-card.large .c-symbol{font-size:3rem}
 .tarot-card.large .c-name{font-size:1rem}
 .tarot-card.guide{border-style:dashed;border-color:var(--violet-light);box-shadow:0 0 0 3px rgba(139,92,246,.25),var(--shadow)}
@@ -128,9 +154,25 @@ button{font-family:inherit;cursor:pointer}
 .badge{display:inline-block;background:var(--violet);color:#fff;border-radius:999px;padding:2px 9px;font-size:.75rem;font-weight:700;margin-left:6px}
 .badge.inv{background:#7a4a12}
 .badge.guide{background:var(--gold);color:#241505}
+/* Apartados desplegables de cada contexto (Amor / Trabajo / Salud) */
+.contexto{
+  background:rgba(212,175,55,.08);border:1px solid var(--border);
+  border-radius:12px;margin:10px 0;overflow:hidden;
+}
+.contexto summary{
+  cursor:pointer;list-style:none;padding:12px 14px;
+  font-weight:700;font-size:1.05rem;color:var(--text);
+  display:flex;align-items:center;gap:8px;
+}
+.contexto summary::-webkit-details-marker{display:none}
+.contexto summary::after{content:"▸";margin-left:auto;color:var(--gold-light);font-size:1.1rem;transition:transform .15s ease}
+.contexto[open] summary::after{transform:rotate(90deg)}
+.contexto summary:hover{background:rgba(212,175,55,.12)}
+.contexto-body{padding:2px 14px 12px}
+.contexto-body p{margin:.6em 0}
 .kw-tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .kw-tags span{background:rgba(212,175,55,.15);border:1px solid var(--border);color:var(--gold-light);border-radius:999px;padding:3px 10px;font-size:.82rem}
-.interpretation{white-space:pre-wrap}
+.interpretation{white-space:pre-wrap;word-break:break-word;overflow-wrap:break-word;max-width:100%}
 .interpretation h3{color:var(--gold-light);margin-top:1em}
 .diary-item{border-bottom:1px solid rgba(255,255,255,.1);padding:12px 0}
 .diary-item:last-child{border-bottom:none}
@@ -151,7 +193,15 @@ button{font-family:inherit;cursor:pointer}
 .modal .tarot-card{margin:0 auto 10px}
 .modal h2{text-align:center}
 footer{max-width:980px;margin:0 auto;padding:0 14px 30px;color:var(--muted2);font-size:.85rem;text-align:center}
-.capture-area{background:#1e0f3d;padding:18px;border-radius:16px}
+.capture-area{background:#1e0f3d;padding:18px;border-radius:16px;max-width:100%;overflow:hidden}
+.capture-grid{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:14px 0}
+.capture-card{width:118px;text-align:center}
+.capture-card img{width:118px;height:177px;object-fit:cover;border-radius:10px;border:2px solid var(--gold);display:block}
+.capture-card img.inverted{transform:rotate(180deg)}
+.capture-card .cap-name{font-weight:700;font-size:.9rem;margin-top:6px}
+.capture-card .cap-pos{font-size:.8rem;color:#c9b8e8}
+.capture-card .cap-sentido{font-size:.8rem;color:var(--gold-light)}
+.capture-text{white-space:pre-wrap;word-break:break-word;overflow-wrap:break-word}
 .toast{
   position:fixed;left:50%;bottom:22px;transform:translateX(-50%);
   background:var(--gold);color:#241505;font-weight:700;padding:10px 18px;

@@ -9,8 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
-<!-- html2canvas para guardar la tirada como imagen (requiere internet la primera vez; la app funciona sin él salvo esta función) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+<!-- La imagen se genera con canvas nativo, sin librería externa ni internet -->
 </head>
 <body>
 <header class="app-header">
@@ -41,6 +40,14 @@
     </div>
 
     <div class="card-box">
+      <label>Ámbito</label>
+      <div class="chips" id="ambito-presets">
+        <button class="chip active" data-ambito="general">General</button>
+        <button class="chip" data-ambito="amor">💜 Amor y relaciones</button>
+        <button class="chip" data-ambito="trabajo">💼 Trabajo y finanzas</button>
+        <button class="chip" data-ambito="salud">🌿 Salud</button>
+      </div>
+      <p class="small muted">El ámbito se muestra en la Interpretación, en cada carta y en la carta guía.</p>
       <label>Tipo de tirada</label>
       <div class="chips" id="spread-presets">
         <button class="chip" data-spread="1">1 carta</button>
@@ -55,10 +62,10 @@
           <div style="flex:1;min-width:120px"><label for="custom-rows">Filas (1–5)</label><input type="number" id="custom-rows" min="1" max="5" value="3"></div>
           <div style="flex:1;min-width:120px"><label for="custom-cols">Columnas (1–5)</label><input type="number" id="custom-cols" min="1" max="5" value="3"></div>
         </div>
-        <p class="small muted">Ejemplo: 2 filas × 4 columnas = 8 cartas. Elige y luego pulsa “Barajar y tirar”.</p>
+        <p class="small muted">Ejemplo: 2 filas × 4 columnas = 8 cartas. Elige y luego pulsa “Empezar tirada”.</p>
       </div>
-      <button class="btn" id="btn-draw">✦ Barajar y tirar</button>
-      <button class="btn secondary" id="btn-reshuffle">↻ Barajar de nuevo</button>
+      <button class="btn" id="btn-draw">✦ Empezar tirada</button>
+      <button class="btn secondary" id="btn-reshuffle">↻ Limpiar tirada</button>
       <button class="btn ghost" id="btn-new-question">Nueva pregunta</button>
       <p class="small muted" id="spread-count"></p>
     </div>
@@ -75,21 +82,24 @@
         <button class="btn" id="btn-download-img">⬇ Descargar imagen</button>
         <button class="btn secondary" id="btn-share-img">↗ Compartir imagen</button>
         <button class="btn secondary" id="btn-save-diary">📓 Guardar en diario</button>
-        <p class="small muted">La imagen incluye tu pregunta, las cartas con su nombre y sentido, la carta guía y un resumen breve.</p>
+        <p class="small muted">La imagen incluye tu pregunta, la fecha, el ámbito, las imágenes de las cartas en el orden de la tirada con su posición y sentido, la carta guía y la interpretación completa.</p>
       </div>
     </div>
 
     <!-- Área que se captura como imagen (oculta hasta descargar/compartir) -->
     <div id="capture-area" class="capture-area" style="display:none">
       <h2 style="text-align:center">🌙 Tarot Rider-Waite ✦</h2>
+      <p id="capture-date" style="text-align:center;color:#c9b8e8"></p>
       <p id="capture-question" style="text-align:center;font-weight:700"></p>
-      <ul id="capture-cards"></ul>
-      <h3>Resumen breve</h3>
-      <p id="capture-summary"></p>
+      <p id="capture-ambito" style="text-align:center;color:#c9b8e8"></p>
+      <div id="capture-images" class="capture-grid"></div>
+      <div id="capture-guide" style="text-align:center;margin-top:12px"></div>
+      <h3>Interpretación</h3>
+      <p id="capture-summary" class="capture-text"></p>
       <p class="small" style="text-align:center;color:#c9b8e8">Guía de práctica para aprender tarot · No es una predicción</p>
     </div>
 
-    <div class="notice"><strong>¿Cómo leerla?</strong> Toca una carta para ver su significado. <strong>Cambiar</strong> la reemplaza por otra del mazo (sin repetir). <strong>Girar ↻</strong> cambia su sentido (derecho / invertido). <strong>◀ ▶</strong> cambia su posición en la tirada.</div>
+    <div class="notice"><strong>¿Cómo leerla?</strong> Toca <strong>Seleccionar carta</strong> en cada posición y elige tu carta como con un mazo físico. Después, <strong>Ver</strong> abre su significado y <strong>Girar ↻</strong> cambia su sentido (derecho / invertido). Si tocas la imagen de nuevo, la puedes cambiar por otra.</div>
   </section>
 
   <!-- ============ BIBLIOTECA ============ -->
@@ -109,7 +119,6 @@
     </div>
     <p class="small muted" id="library-count"></p>
     <div id="library-grid" class="grid-library"></div>
-    <div class="notice"><strong>Para principiantes:</strong> empieza por los 22 Arcanos Mayores (las lecciones grandes) y luego aprende un palo a la vez. Bastos = acción, Copas = emociones, Espadas = mente, Oros = materia.</div>
   </section>
 
   <!-- ============ DIARIO ============ -->
@@ -154,11 +163,10 @@
 
 <div id="toast" class="toast" role="status"></div>
 
-<footer>
-  <p>Tarot Rider-Waite · App local para aprender y practicar · Las cartas se dibujan con CSS/SVG (diseño propio, sin imágenes con copyright) · Tus datos nunca salen de tu dispositivo.</p>
-</footer>
-
 <script src="data/cards.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
+
+
+
